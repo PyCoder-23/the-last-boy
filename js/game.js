@@ -145,6 +145,7 @@
     input.left = false;
     input.right = false;
     input.sprint = false;
+    AudioManager.setSprinting(false);
   }
 
   function resizeCanvas() {
@@ -227,6 +228,7 @@
     state = "TITLE";
     AudioManager.stopIntroVoice();
     AudioManager.stopBgm();
+    AudioManager.setSprinting(false);
     clearIntroTimers();
     clearInputs();
 
@@ -538,8 +540,8 @@
       return p;
     });
 
-    // Fallback visual line reveal timers in case speechSynthesis is muted or unavailable
-    if (!autoSpeak || AudioManager.isMuted() || !("speechSynthesis" in window)) {
+    // Fallback visual line reveal timers only if muted or autoSpeak disabled
+    if (!autoSpeak || AudioManager.isMuted()) {
       lineEls.forEach((el, idx) => {
         const delay = 220 + idx * 1300;
         const tid = setTimeout(() => {
@@ -566,7 +568,7 @@
     AudioManager.ensureContext();
     introVoiceTriggered = true;
     const presetInfo = AudioManager.getVoicePresetInfo();
-    elIntroVoiceHint.textContent = `🎙 AI Voice (${presetInfo.label}) narrating...`;
+    elIntroVoiceHint.textContent = `${presetInfo.label} narrating...`;
     const els = lineEls || elIntroLines.querySelectorAll(".intro-line");
     clearIntroTimers();
     els.forEach((el) => el.classList.remove("visible"));
@@ -598,6 +600,7 @@
     state = "MENU";
     AudioManager.stopIntroVoice();
     AudioManager.stopBgm();
+    AudioManager.setSprinting(false);
     clearIntroTimers();
     clearInputs();
 
@@ -761,6 +764,7 @@
     elHud.classList.remove("hidden");
 
     state = "PLAYING";
+    AudioManager.setSprinting(false);
     AudioManager.setChaseIntensity(0);
     AudioManager.startBgm();
 
@@ -772,6 +776,7 @@
       state = "PAUSED";
       clearInputs();
       elPause.classList.remove("hidden");
+      AudioManager.setSprinting(false);
       AudioManager.stopBgm();
     } else if (state === "PAUSED") {
       state = "PLAYING";
@@ -840,6 +845,7 @@
     catcherName = catcherNpc.name;
     clearInputs();
     camera.shake = 10;
+    AudioManager.setSprinting(false);
     AudioManager.playCapture();
 
     // Face each other and burst humorous hearts
@@ -869,6 +875,7 @@
     player.visible = false;
     airplane.startTakeoff();
     camera.shake = 5;
+    AudioManager.setSprinting(false);
     AudioManager.playVictory();
 
     spawnText(town.airportZone.centerX, town.airportZone.centerY - 24, "BOARDING COMPLETE! ✈", "#4ade80", 1.8);
@@ -923,6 +930,7 @@
       if (noTicketCooldown > 0) noTicketCooldown -= dt;
 
       player.update(dt, input, town, spawnParticle);
+      AudioManager.setSprinting(player.isSprinting);
       ticket.update(dt, spawnParticle);
       updateFlowFields(false);
 

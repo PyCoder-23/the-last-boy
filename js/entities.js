@@ -93,10 +93,11 @@ window.Entities = (() => {
       this.animTimer += dt * (this.isSprinting ? 12 : 7.5);
       this.animFrame = Math.floor(this.animTimer) % 4;
 
-      // Footsteps & dust puffs
+      // Footsteps (when walking) & sprint dust puffs (HUSS loop handles sprint audio!)
       if (Math.hypot(this.vx, this.vy) > 15) {
-        AudioManager.playFootstep(this.isSprinting, dt);
-        if (this.isSprinting) {
+        if (!this.isSprinting) {
+          AudioManager.playFootstep(false, dt);
+        } else {
           this.dustTimer -= dt;
           if (this.dustTimer <= 0) {
             this.dustTimer = 0.11;

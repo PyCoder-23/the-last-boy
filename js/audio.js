@@ -13,12 +13,16 @@ window.AudioManager = (() => {
   let stepIndex = 0;
   let footstepCooldown = 0;
 
-  // Upgraded AI Voice narrator state
+  // Intro AI Voice & Sprint HUSS loop state
   let isSpeakingIntro = false;
   let introSessionId = 0;
   let introNextTimer = null;
   let introDroneNodes = null;
-  let voicePreset = "narrator"; // "narrator" | "storyteller" | "hype"
+  let activeIntroAudio = null;
+  const preloadedPacks = {};
+  let sprintHussAudio = null;
+  let isSprintLoopActive = false;
+  let voicePreset = "original"; // "original" | "sigma" | "femboy"
 
   function ensureContext() {
     if (!ctx) {
@@ -42,6 +46,12 @@ window.AudioManager = (() => {
   }
 
   function applyVolume() {
+    if (activeIntroAudio) {
+      activeIntroAudio.volume = muted ? 0 : Math.min(1, volume * 1.15);
+    }
+    if (sprintHussAudio) {
+      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * 0.92);
+    }
     if (!masterGain) return;
     const effective = muted ? 0 : volume;
     masterGain.gain.setTargetAtTime(effective, ctx.currentTime, 0.02);
@@ -59,7 +69,10 @@ window.AudioManager = (() => {
   function setMuted(m) {
     muted = !!m;
     applyVolume();
-    if (muted) stopIntroVoice();
+    if (muted) {
+      stopIntroVoice();
+      setSprinting(false);
+    }
   }
 
   function isMuted() {
@@ -347,54 +360,106 @@ window.AudioManager = (() => {
     "Whisper", "Wobble", "Zarvox", "Ralph", "Kathy", "Junior"
   ];
 
+  // Sprint viral "HUSS HUSS HUSS" loop
+  const SPRINT_HUSS_SRC = encodeURI("audio/intro/Sound effects - HUSS HUSS HUSS.mp3");
+
+  function ensureSprintHussAudio() {
+    if (!sprintHussAudio && typeof Audio !== "undefined") {
+      sprintHussAudio = new Audio(SPRINT_HUSS_SRC);
+      sprintHussAudio.loop = true;
+      sprintHussAudio.preload = "auto";
+      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * 0.92);
+    }
+    return sprintHussAudio;
+  }
+
+  function setSprinting(active) {
+    const shouldPlay = !!active && !muted;
+    if (shouldPlay === isSprintLoopActive) return;
+    isSprintLoopActive = shouldPlay;
+
+    const audio = ensureSprintHussAudio();
+    if (!audio) return;
+
+    if (shouldPlay) {
+      audio.volume = Math.min(1, volume * 0.92);
+      audio.currentTime = 0;
+      const p = audio.play();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } else {
+      try {
+        audio.pause();
+        audio.currentTime = 0;
+      } catch (_) {}
+    }
+  }
+
+  // Only 3 curated AI voice presets (clean labels, no emojis)
   const PRESET_CONFIG = {
-    narrator: {
-      label: "🎬 Epic Narrator",
-      voices: [
-        "Google UK English Male", "Microsoft Guy", "Microsoft Andrew", "Microsoft Ryan",
-        "Arthur", "Aaron", "Reed", "Eddy (English (US))", "Eddy (English (UK))",
-        "Evan", "Rishi", "Google US English", "Samantha"
-      ],
-      baseRate: 0.96,
-      basePitch: 0.86
+    original: {
+      label: "Voice - Original",
+      clipCount: 9,
+      clipBase: "audio/intro/line_",
+      playbackRate: 1.25,
+      finalRate: 1.20,
+      preservesPitch: false,
+      pauseNormal: 130,
+      pauseBeat: 240,
+      pauseFinal: 600,
+      fallbackRate: 1.25,
+      fallbackPitch: 1.45
     },
-    storyteller: {
-      label: "📱 Viral Storyteller",
-      voices: [
-        "Google US English", "Microsoft Aria", "Microsoft Jenny", "Samantha",
-        "Ava", "Zoe", "Karen", "Tessa", "Moira", "Shelley", "Flo"
-      ],
-      baseRate: 1.05,
-      basePitch: 1.02
+    sigma: {
+      label: "Voice - Sigma",
+      clipCount: 9,
+      clipBase: "audio/intro/sigma/line_",
+      playbackRate: 0.93,
+      finalRate: 0.88,
+      preservesPitch: false,
+      pauseNormal: 280,
+      pauseBeat: 440,
+      pauseFinal: 750,
+      fallbackRate: 0.85,
+      fallbackPitch: 0.65
     },
-    hype: {
-      label: "⚡ Dramatic Trailer",
-      voices: [
-        "Microsoft Andrew", "Google UK English Male", "Aaron", "Arthur",
-        "Reed", "Rishi", "Alex", "Daniel", "Google US English"
-      ],
-      baseRate: 0.91,
-      basePitch: 0.76
+    femboy: {
+      label: "Voice - Femboy",
+      clipCount: 9,
+      clipBase: "audio/intro/femboy/line_",
+      playbackRate: 1.04,
+      finalRate: 1.05,
+      preservesPitch: true,
+      pauseNormal: 160,
+      pauseBeat: 260,
+      pauseFinal: 620,
+      fallbackRate: 1.08,
+      fallbackPitch: 1.38
     }
   };
 
-  function pickNarratorVoice(presetKey = voicePreset) {
+  function preloadVoicePack(presetKey) {
+    if (typeof Audio === "undefined") return null;
+    if (preloadedPacks[presetKey]) return preloadedPacks[presetKey];
+    const cfg = PRESET_CONFIG[presetKey];
+    if (!cfg) return null;
+    const arr = [];
+    for (let i = 0; i < cfg.clipCount; i++) {
+      const a = new Audio(`${cfg.clipBase}${i}.mp3`);
+      a.preload = "auto";
+      arr.push(a);
+    }
+    preloadedPacks[presetKey] = arr;
+    return arr;
+  }
+
+  function pickFallbackVoice() {
     if (!("speechSynthesis" in window)) return null;
     const allVoices = window.speechSynthesis.getVoices() || [];
     if (!allVoices.length) return null;
-
     const cleanEnglish = allVoices.filter((v) => {
       if (!v.lang || !v.lang.toLowerCase().startsWith("en")) return false;
       return !NOVELTY_BLOCKLIST.some((bad) => v.name.includes(bad));
     });
-
-    const preset = PRESET_CONFIG[presetKey] || PRESET_CONFIG.narrator;
-    for (const target of preset.voices) {
-      const exact = cleanEnglish.find((v) => v.name.includes(target));
-      if (exact) return exact;
-    }
-
-    // Prefer Enhanced / Premium / Natural voices if installed on OS
     const enhanced = cleanEnglish.find((v) => /Natural|Premium|Enhanced|Google|Online/i.test(v.name));
     return enhanced || cleanEnglish[0] || allVoices[0];
   }
@@ -403,6 +468,7 @@ window.AudioManager = (() => {
     const keys = Object.keys(PRESET_CONFIG);
     const nextIdx = (keys.indexOf(voicePreset) + 1) % keys.length;
     voicePreset = keys[nextIdx];
+    preloadVoicePack(voicePreset);
     return { key: voicePreset, label: PRESET_CONFIG[voicePreset].label };
   }
 
@@ -410,19 +476,81 @@ window.AudioManager = (() => {
     return { key: voicePreset, label: PRESET_CONFIG[voicePreset].label };
   }
 
-  // Chained line-by-line dramatic AI narration with natural cinematic pauses & cadence
-  function speakIntro(lines, onLineStart, onDone) {
-    stopIntroVoice();
-    if (muted || !("speechSynthesis" in window)) {
+  // Play studio-quality MP3 clips line-by-line for Original, Sigma, or Femboy
+  function speakIntroMp3(lines, onLineStart, onDone, sessionId, presetKey) {
+    const cfg = PRESET_CONFIG[presetKey] || PRESET_CONFIG.original;
+    const clips = preloadVoicePack(presetKey);
+
+    function playLine(idx) {
+      if (sessionId !== introSessionId || muted) return;
+      if (idx >= lines.length) {
+        isSpeakingIntro = false;
+        activeIntroAudio = null;
+        if (onDone) onDone();
+        return;
+      }
+
+      const isFinal = idx === lines.length - 1;
+      if (onLineStart) onLineStart(idx);
+      playTrailerBeat(idx, lines.length);
+
+      const srcClip = (clips && clips[idx])
+        ? clips[idx]
+        : new Audio(`${cfg.clipBase}${idx}.mp3`);
+
+      activeIntroAudio = srcClip;
+      srcClip.currentTime = 0;
+      srcClip.volume = muted ? 0 : Math.min(1, volume * 1.15);
+
+      srcClip.preservesPitch = !!cfg.preservesPitch;
+      srcClip.mozPreservesPitch = !!cfg.preservesPitch;
+      srcClip.webkitPreservesPitch = !!cfg.preservesPitch;
+      srcClip.playbackRate = isFinal ? cfg.finalRate : cfg.playbackRate;
+
+      const pauseMs = isFinal
+        ? cfg.pauseFinal
+        : (idx === 5 || idx === 7)
+          ? cfg.pauseBeat
+          : cfg.pauseNormal;
+
+      let finished = false;
+      const advance = () => {
+        if (finished || sessionId !== introSessionId) return;
+        finished = true;
+        srcClip.onended = null;
+        srcClip.onerror = null;
+        introNextTimer = setTimeout(() => playLine(idx + 1), pauseMs);
+      };
+
+      srcClip.onended = advance;
+      srcClip.onerror = () => {
+        if (sessionId !== introSessionId) return;
+        speakIntroSpeechFallback(lines, onLineStart, onDone, sessionId, presetKey, idx);
+      };
+
+      const p = srcClip.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          if (sessionId !== introSessionId) return;
+          speakIntroSpeechFallback(lines, onLineStart, onDone, sessionId, presetKey, idx);
+        });
+      }
+    }
+
+    playLine(0);
+    return true;
+  }
+
+  // Fallback Web Speech narrator only if MP3 playback fails
+  function speakIntroSpeechFallback(lines, onLineStart, onDone, sessionId, presetKey, startIdx = 0) {
+    if (!("speechSynthesis" in window)) {
+      isSpeakingIntro = false;
+      if (onDone) onDone();
       return false;
     }
 
-    const sessionId = ++introSessionId;
-    isSpeakingIntro = true;
-    startIntroDrone();
-
-    const preset = PRESET_CONFIG[voicePreset] || PRESET_CONFIG.narrator;
-    const voice = pickNarratorVoice(voicePreset);
+    const cfg = PRESET_CONFIG[presetKey] || PRESET_CONFIG.original;
+    const voice = pickFallbackVoice();
 
     function speakLine(idx) {
       if (sessionId !== introSessionId || muted) return;
@@ -434,33 +562,17 @@ window.AudioManager = (() => {
 
       const lineObj = lines[idx];
       const isFinal = idx === lines.length - 1;
-      const isDanger = lineObj.style === "danger";
-      const isEmphasis = lineObj.style === "emphasis";
-
       if (onLineStart) onLineStart(idx);
       playTrailerBeat(idx, lines.length);
 
       try {
         const utter = new SpeechSynthesisUtterance(lineObj.text);
         if (voice) utter.voice = voice;
-
-        // Expressive per-line pacing & pitch modulation
-        if (isFinal) {
-          utter.rate = Math.max(0.75, preset.baseRate - 0.14);
-          utter.pitch = Math.max(0.62, preset.basePitch - 0.12);
-        } else if (isDanger) {
-          utter.rate = preset.baseRate + 0.03;
-          utter.pitch = Math.max(0.68, preset.basePitch - 0.05);
-        } else if (isEmphasis) {
-          utter.rate = preset.baseRate - 0.02;
-          utter.pitch = preset.basePitch + 0.03;
-        } else {
-          utter.rate = preset.baseRate;
-          utter.pitch = preset.basePitch;
-        }
+        utter.rate = cfg.fallbackRate;
+        utter.pitch = cfg.fallbackPitch;
         utter.volume = Math.min(1, volume * 1.2);
 
-        const pauseMs = isFinal ? 650 : (idx === 5 || idx === 7) ? 420 : 300;
+        const pauseMs = isFinal ? 600 : 250;
         let finished = false;
         const advance = () => {
           if (finished || sessionId !== introSessionId) return;
@@ -477,8 +589,22 @@ window.AudioManager = (() => {
       }
     }
 
-    speakLine(0);
+    speakLine(startIdx);
     return true;
+  }
+
+  function speakIntro(lines, onLineStart, onDone) {
+    stopIntroVoice();
+    if (muted) return false;
+
+    const sessionId = ++introSessionId;
+    isSpeakingIntro = true;
+    startIntroDrone();
+
+    if (typeof Audio !== "undefined") {
+      return speakIntroMp3(lines, onLineStart, onDone, sessionId, voicePreset);
+    }
+    return speakIntroSpeechFallback(lines, onLineStart, onDone, sessionId, voicePreset, 0);
   }
 
   function stopIntroVoice() {
@@ -487,6 +613,15 @@ window.AudioManager = (() => {
     if (introNextTimer) {
       clearTimeout(introNextTimer);
       introNextTimer = null;
+    }
+    if (activeIntroAudio) {
+      try {
+        activeIntroAudio.onended = null;
+        activeIntroAudio.onerror = null;
+        activeIntroAudio.pause();
+        activeIntroAudio.currentTime = 0;
+      } catch (_) {}
+      activeIntroAudio = null;
     }
     stopIntroDrone();
     if ("speechSynthesis" in window) {
@@ -500,11 +635,15 @@ window.AudioManager = (() => {
     return isSpeakingIntro;
   }
 
-  if ("speechSynthesis" in window) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => {
+  if (typeof window !== "undefined") {
+    preloadVoicePack("original");
+    ensureSprintHussAudio();
+    if ("speechSynthesis" in window) {
       window.speechSynthesis.getVoices();
-    };
+      window.speechSynthesis.onvoiceschanged = () => {
+        window.speechSynthesis.getVoices();
+      };
+    }
   }
 
   return {
@@ -517,6 +656,7 @@ window.AudioManager = (() => {
     startBgm,
     stopBgm,
     setChaseIntensity,
+    setSprinting,
     playFootstep,
     playAlert,
     playGroupAlert,
