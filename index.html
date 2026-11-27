@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IN THIS TOWN: THE LAST BOY</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Main Game Canvas -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- In-Game HUD -->
+    <div id="hud" class="hidden">
+      <!-- Top Left: Objective, Ticket Status, Difficulty -->
+      <div class="hud-panel hud-top-left">
+        <div class="hud-badge-row">
+          <span id="hudDifficulty" class="badge badge-medium">MEDIUM — CHAOS</span>
+          <span id="hudTicketStatus" class="badge badge-ticket-missing">🎫 NO TICKET</span>
+        </div>
+        <div id="hudObjective" class="objective-box">
+          <span class="objective-label">OBJECTIVE</span>
+          <span id="hudObjectiveText" class="objective-text">Find the plane ticket!</span>
+        </div>
+      </div>
+
+      <!-- Top Center: Timer, Pursuers, Proximity Warning -->
+      <div class="hud-panel hud-top-center">
+        <div class="stat-pill">
+          <span class="stat-label">TIME</span>
+          <span id="hudTimer" class="stat-value">00:00.0</span>
+        </div>
+        <div id="hudChasersPill" class="stat-pill">
+          <span class="stat-label">CHASING</span>
+          <span id="hudChasers" class="stat-value">0</span>
+        </div>
+        <div id="hudDangerPill" class="stat-pill danger-pill hidden">
+          <span class="stat-label">NEAREST</span>
+          <span id="hudNearestDist" class="stat-value">4.2m</span>
+        </div>
+      </div>
+
+      <!-- Top Right: Minimap + Audio & Pause Controls -->
+      <div class="hud-top-right">
+        <div class="minimap-frame">
+          <div class="minimap-header">
+            <span>TOWN MAP</span>
+            <div class="minimap-legend">
+              <span class="dot dot-player" title="You"></span>
+              <span class="dot dot-npc" title="Girls"></span>
+              <span class="dot dot-ticket" title="Ticket"></span>
+              <span class="dot dot-airport" title="Airport"></span>
+            </div>
+          </div>
+          <canvas id="minimapCanvas" width="216" height="168"></canvas>
+        </div>
+        <div class="hud-controls-row">
+          <button id="btnMute" class="icon-btn" title="Mute / Unmute (M)">🔊</button>
+          <input id="volumeSlider" type="range" min="0" max="100" value="65" title="Master Volume" />
+          <button id="btnPause" class="icon-btn" title="Pause (Esc)">⏸</button>
+        </div>
+      </div>
+
+      <!-- Center Toast Notification -->
+      <div id="toastBanner" class="toast-banner hidden">
+        <div id="toastTitle" class="toast-title">PLANE TICKET FOUND!</div>
+        <div id="toastSub" class="toast-sub">GET TO THE AIRPORT!</div>
+      </div>
+
+      <!-- Bottom Center: Stamina Bar & Controls Hint -->
+      <div class="hud-bottom-center">
+        <div class="stamina-wrap">
+          <div class="stamina-header">
+            <span>STAMINA</span>
+            <span id="staminaState" class="stamina-hint">HOLD SHIFT TO SPRINT</span>
+          </div>
+          <div class="stamina-track">
+            <div id="staminaFill" class="stamina-fill" style="width: 100%"></div>
+          </div>
+        </div>
+        <div class="controls-hint">WASD / Arrows: Move · Shift: Sprint · Esc: Pause · M: Mute</div>
+      </div>
+    </div>
+
+    <!-- Screen 0: Main Start Game Landing Page (Live Pixel Chase Backdrop!) -->
+    <div id="titleScreen" class="overlay-screen title-screen">
+      <div class="title-top-bar">
+        <button id="btnTitleMute" class="ghost-btn">🔊 Sound: ON</button>
+      </div>
+
+      <div class="title-hero-top">
+        <div class="title-pill-badge">★ PIXEL SURVIVAL COMEDY ★</div>
+        <h1 class="hero-logo">
+          <span class="hero-logo-top">IN THIS TOWN</span>
+          <span class="hero-logo-main">THE LAST BOY</span>
+        </h1>
+        <p class="hero-tagline">Grab the hidden plane ticket. Stay 3 metres away. Escape the town.</p>
+      </div>
+
+      <div class="title-stage-spacer" aria-hidden="true"></div>
+
+      <div class="title-hero-bottom">
+        <button id="btnTitleStart" class="start-hero-btn pulse-btn">▶ START GAME</button>
+        <div class="title-sub-actions">
+          <span class="title-hint">Press <strong>START GAME</strong> for the narrated intro &amp; level select</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Screen 1: Story Intro (Black Screen + AI Voice Narration) -->
+    <div id="introScreen" class="overlay-screen intro-screen hidden">
+      <div class="intro-top-bar">
+        <button id="btnIntroVoiceStyle" class="ghost-btn" title="Switch AI Voice Style">🎬 Epic Narrator</button>
+        <button id="btnIntroVoice" class="ghost-btn" title="Replay AI Voice Narration">🔁 Replay Voice</button>
+        <button id="btnIntroSkip" class="ghost-btn">SKIP INTRO ⏭</button>
+      </div>
+      <div class="intro-content">
+        <div id="introLines" class="intro-lines"></div>
+        <div id="introVoiceHint" class="intro-voice-hint">🎙 AI Narrator active...</div>
+        <div id="introActions" class="intro-actions">
+          <button id="btnStartGame" class="primary-btn pulse-btn">CHOOSE LEVEL →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Screen 2: Level / Difficulty Selection -->
+    <div id="menuScreen" class="overlay-screen menu-screen hidden">
+      <div class="menu-card">
+        <div class="title-block">
+          <div class="title-eyebrow">STEP 2 · CHOOSE YOUR CHALLENGE</div>
+          <h1 class="game-title">IN THIS TOWN<br /><span>THE LAST BOY</span></h1>
+          <p class="game-subtitle">Pick a difficulty level to enter the town and begin your escape.</p>
+        </div>
+
+        <div class="difficulty-section">
+          <div class="section-label">SELECT LEVEL / DIFFICULTY</div>
+          <div class="difficulty-grid">
+            <button class="diff-card diff-easy" data-difficulty="easy">
+              <div class="diff-header">
+                <span class="diff-name">EASY</span>
+                <span class="diff-tag">CASUAL</span>
+              </div>
+              <ul class="diff-stats">
+                <li>10 Girls patrolling town</li>
+                <li>Slower chase &amp; shorter vision</li>
+                <li>Generous sprint stamina</li>
+                <li>Accessible ticket spawn</li>
+              </ul>
+              <span class="diff-cta">PLAY CASUAL →</span>
+            </button>
+
+            <button class="diff-card diff-medium" data-difficulty="medium">
+              <div class="diff-header">
+                <span class="diff-name">MEDIUM</span>
+                <span class="diff-tag">CHAOS</span>
+              </div>
+              <ul class="diff-stats">
+                <li>15 Girls with coordinated chases</li>
+                <li>Nearby girls join the pursuit</li>
+                <li>Balanced stamina &amp; detection</li>
+                <li>Randomized ticket location</li>
+              </ul>
+              <span class="diff-cta">PLAY CHAOS →</span>
+            </button>
+
+            <button class="diff-card diff-hard" data-difficulty="hard">
+              <div class="diff-header">
+                <span class="diff-name">HARD</span>
+                <span class="diff-tag">NIGHTMARE</span>
+              </div>
+              <ul class="diff-stats">
+                <li>20 Fast, relentless girls</li>
+                <li>Aggressive flanking &amp; long chases</li>
+                <li>Limited stamina management</li>
+                <li>Town goes haywire after ticket!</li>
+              </ul>
+              <span class="diff-cta">PLAY NIGHTMARE →</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="menu-footer">
+          <div class="menu-controls-summary">
+            <span><kbd>WASD</kbd> / <kbd>↑↓←→</kbd> Move</span>
+            <span><kbd>SHIFT</kbd> Sprint</span>
+            <span><kbd>ESC</kbd> Pause</span>
+            <span><kbd>M</kbd> Mute</span>
+          </div>
+          <div class="menu-footer-actions">
+            <button id="btnMenuMute" class="ghost-btn">🔊 Sound: ON</button>
+            <button id="btnReplayIntro" class="ghost-btn">▶ Replay Intro</button>
+            <button id="btnBackTitle" class="ghost-btn">🏠 Title Screen</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause Overlay -->
+    <div id="pauseScreen" class="overlay-screen modal-screen hidden">
+      <div class="modal-card">
+        <h2 class="modal-title">PAUSED</h2>
+        <p class="modal-subtitle">Catch your breath. They're still out there.</p>
+        <div class="pause-audio">
+          <label for="pauseVolume">Volume</label>
+          <input id="pauseVolume" type="range" min="0" max="100" value="65" />
+          <button id="btnPauseMute" class="ghost-btn">🔊</button>
+        </div>
+        <div class="modal-actions">
+          <button id="btnResume" class="primary-btn">RESUME</button>
+          <button id="btnPauseRestart" class="secondary-btn">RESTART</button>
+          <button id="btnPauseMenu" class="ghost-btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Victory Overlay -->
+    <div id="winScreen" class="overlay-screen modal-screen hidden">
+      <div class="modal-card win-card">
+        <div class="modal-icon">✈️</div>
+        <h2 class="modal-title win-title">YOU ESCAPED!</h2>
+        <p class="modal-subtitle">First-class ticket to freedom. Nobody got within 3 metres!</p>
+        <div class="result-stats">
+          <div class="result-stat">
+            <span class="result-label">COMPLETION TIME</span>
+            <span id="winTime" class="result-value">00:00.0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">DIFFICULTY</span>
+            <span id="winDifficulty" class="result-value">MEDIUM — CHAOS</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">PEAK PURSUERS</span>
+            <span id="winMaxChasers" class="result-value">0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">CLOSEST CALL</span>
+            <span id="winClosestCall" class="result-value">3.5m</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btnWinRestart" class="primary-btn">RESTART</button>
+          <button id="btnWinMenu" class="secondary-btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Lose Overlay -->
+    <div id="loseScreen" class="overlay-screen modal-screen hidden">
+      <div class="modal-card lose-card">
+        <div class="modal-icon">💘</div>
+        <h2 class="modal-title lose-title">YOU GOT CAUGHT!</h2>
+        <p id="loseFunnyMessage" class="funny-message"></p>
+        <div class="result-stats">
+          <div class="result-stat">
+            <span class="result-label">SURVIVAL TIME</span>
+            <span id="loseTime" class="result-value">00:00.0</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">DIFFICULTY</span>
+            <span id="loseDifficulty" class="result-value">MEDIUM — CHAOS</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">TICKET STATUS</span>
+            <span id="loseTicket" class="result-value">Not Found</span>
+          </div>
+          <div class="result-stat">
+            <span class="result-label">CAUGHT BY</span>
+            <span id="loseCatcher" class="result-value">Chloe</span>
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button id="btnLoseRetry" class="primary-btn">TRY AGAIN</button>
+          <button id="btnLoseMenu" class="secondary-btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/pathfinding.js"></script>
+  <script src="js/entities.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
