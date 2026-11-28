@@ -10,6 +10,9 @@ window.AudioManager = (() => {
   let isPlayingBgm = false;
   let chaseIntensity = 0; // 0 = calm town, 1 = chasing, 2 = stage 2 panic chase
   let bgmTimer = null;
+  let cutsceneMusicTimer = null;
+  let cutsceneMusicMode = null; // null | "lounge" | "romance"
+  let cutsceneStep = 0;
   let stepIndex = 0;
   let footstepCooldown = 0;
 
@@ -45,12 +48,14 @@ window.AudioManager = (() => {
     return ctx;
   }
 
+  const HUSS_VOL_SCALE = 0.32; // Balanced underneath the background music
+
   function applyVolume() {
     if (activeIntroAudio) {
       activeIntroAudio.volume = muted ? 0 : Math.min(1, volume * 1.15);
     }
     if (sprintHussAudio) {
-      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * 0.92);
+      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * HUSS_VOL_SCALE);
     }
     if (!masterGain) return;
     const effective = muted ? 0 : volume;
@@ -72,6 +77,7 @@ window.AudioManager = (() => {
     if (muted) {
       stopIntroVoice();
       setSprinting(false);
+      stopCutsceneMusic();
     }
   }
 
@@ -287,6 +293,198 @@ window.AudioManager = (() => {
     playTone(620, 0.045, "square", 0.10, "sfx", 780);
   }
 
+  // ==================== CUTSCENE MUSIC (VIP LOUNGE & SILLY ROM-COM LOSE) ====================
+  // Warm chill-jazz major-7th progression for VIP Airport Lounge
+  const LOUNGE_CHORDS = [
+    [261.63, 329.63, 392.00, 493.88], // Cmaj7
+    [220.00, 261.63, 329.63, 392.00], // Am7
+    [174.61, 220.00, 261.63, 329.63], // Fmaj7
+    [196.00, 246.94, 293.66, 349.23]  // G7
+  ];
+  const LOUNGE_MELODY = [
+    523.25, 0, 659.25, 0, 587.33, 523.25, 493.88, 0,
+    440.00, 0, 523.25, 0, 493.88, 440.00, 392.00, 0
+  ];
+
+  // 2. Act I (Mall Shopping Bags): Silly clumsy tuba waddle + quirky marimba bounce
+  const MALL_LEAD = [
+    392.00, 0, 466.16, 440.00, 392.00, 0, 329.63, 0,
+    349.23, 0, 440.00, 392.00, 349.23, 0, 293.66, 0,
+    392.00, 440.00, 493.88, 523.25, 493.88, 440.00, 392.00, 329.63,
+    293.66, 0, 392.00, 0, 261.63, 0, 0, 0
+  ];
+  const MALL_TUBA = [
+    130.81, 0, 196.00, 0, 110.00, 0, 196.00, 0,
+    116.54, 0, 174.61, 0, 146.83, 0, 196.00, 0
+  ];
+
+  // 3. Act II (Coffee Run): Silly-but-more-intense frantic waiter tarantella rush!
+  const COFFEE_LEAD = [
+    523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.00, 698.46,
+    659.25, 783.99, 987.77, 783.99, 880.00, 783.99, 698.46, 659.25,
+    587.33, 659.25, 698.46, 783.99, 880.00, 987.77, 1046.5, 880.00,
+    783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 523.25, 0
+  ];
+  const COFFEE_BASS = [
+    196.00, 261.63, 196.00, 261.63, 174.61, 220.00, 174.61, 220.00,
+    196.00, 246.94, 196.00, 246.94, 164.81, 220.00, 196.00, 246.94
+  ];
+
+  // 4. Act III (Wedding): Classic "Here Comes the Bride" organ march + shimmering church bells!
+  const WEDDING_LEAD = [
+    261.63, 349.23, 349.23, 349.23, 0, 0,
+    261.63, 392.00, 329.63, 349.23, 0, 0,
+    261.63, 349.23, 466.16, 440.00, 392.00, 349.23,
+    329.63, 349.23, 392.00, 0, 0, 0
+  ];
+  const WEDDING_CHORDS = [
+    [174.61, 220.00, 261.63],
+    [196.00, 246.94, 293.66],
+    [130.81, 164.81, 196.00],
+    [174.61, 220.00, 261.63]
+  ];
+
+  // 5. Act IV (50 Years Later): Silly-serious melodramatic soap-opera minor strings!
+  const GRANDPA_LEAD = [
+    440.00, 0, 523.25, 493.88, 440.00, 0, 329.63, 0,
+    349.23, 0, 440.00, 392.00, 329.63, 0, 0, 0,
+    293.66, 0, 349.23, 329.63, 293.66, 0, 246.94, 0,
+    329.63, 311.13, 329.63, 0, 220.00, 0, 0, 0
+  ];
+  const GRANDPA_BASS = [
+    110.00, 164.81, 220.00, 164.81,
+    87.31,  130.81, 174.61, 130.81,
+    73.42,  110.00, 146.83, 110.00,
+    82.41,  123.47, 164.81, 123.47
+  ];
+
+  function scheduleCutsceneMusic() {
+    if (!cutsceneMusicMode) return;
+
+    if (cutsceneMusicMode === "lounge") {
+      const idx = cutsceneStep % LOUNGE_MELODY.length;
+      if (idx % 4 === 0) {
+        const chord = LOUNGE_CHORDS[(idx / 4) % LOUNGE_CHORDS.length];
+        chord.forEach((f) => playTone(f, 0.95, "sine", 0.045, "music"));
+      }
+      const mel = LOUNGE_MELODY[idx];
+      if (mel > 0) playTone(mel, 0.34, "triangle", 0.09, "music");
+      if (idx % 2 === 1) playNoise(0.03, 0.015, 5200);
+      cutsceneStep++;
+      cutsceneMusicTimer = setTimeout(scheduleCutsceneMusic, 310);
+
+    } else if (cutsceneMusicMode === "mall_silly") {
+      const idx = cutsceneStep % MALL_LEAD.length;
+      const tuba = MALL_TUBA[cutsceneStep % MALL_TUBA.length];
+      const lead = MALL_LEAD[idx];
+      if (tuba > 0) playTone(tuba, 0.19, "sawtooth", 0.13, "music", tuba * 0.96);
+      if (lead > 0) {
+        playTone(lead, 0.13, "square", 0.10, "music");
+        playTone(lead * 2, 0.07, "sine", 0.04, "music");
+      }
+      if (idx % 4 === 2) playNoise(0.03, 0.03, 2800);
+      cutsceneStep++;
+      cutsceneMusicTimer = setTimeout(scheduleCutsceneMusic, 185);
+
+    } else if (cutsceneMusicMode === "coffee_intense") {
+      const idx = cutsceneStep % COFFEE_LEAD.length;
+      const lead = COFFEE_LEAD[idx];
+      const bass = COFFEE_BASS[cutsceneStep % COFFEE_BASS.length];
+      if (bass > 0) playTone(bass, 0.10, "triangle", 0.18, "music");
+      if (lead > 0) {
+        playTone(lead, 0.09, "square", 0.11, "music");
+        playTone(lead * 0.5, 0.08, "sawtooth", 0.05, "music");
+      }
+      if (idx % 2 === 0) playTone(105, 0.04, "sine", 0.12, "music", 48);
+      else playNoise(0.025, 0.045, 4500);
+      cutsceneStep++;
+      cutsceneMusicTimer = setTimeout(scheduleCutsceneMusic, 130);
+
+    } else if (cutsceneMusicMode === "wedding_march") {
+      const idx = cutsceneStep % WEDDING_LEAD.length;
+      const lead = WEDDING_LEAD[idx];
+      if (idx % 6 === 0) {
+        const chord = WEDDING_CHORDS[Math.floor(idx / 6) % WEDDING_CHORDS.length];
+        chord.forEach((f) => playTone(f, 1.4, "triangle", 0.075, "music"));
+        playTone(chord[2] * 4, 0.85, "sine", 0.07, "music");
+      }
+      if (lead > 0) {
+        playTone(lead, 0.36, "triangle", 0.14, "music");
+        playTone(lead * 2, 0.32, "sine", 0.06, "music");
+      }
+      cutsceneStep++;
+      cutsceneMusicTimer = setTimeout(scheduleCutsceneMusic, 290);
+
+    } else if (cutsceneMusicMode === "grandpa_serious") {
+      const idx = cutsceneStep % GRANDPA_LEAD.length;
+      const lead = GRANDPA_LEAD[idx];
+      const bass = GRANDPA_BASS[cutsceneStep % GRANDPA_BASS.length];
+      if (bass > 0) playTone(bass, 0.32, "triangle", 0.15, "music");
+      if (lead > 0) {
+        playTone(lead, 0.48, "sawtooth", 0.075, "music", lead * 0.992);
+        playTone(lead * 1.008, 0.44, "sine", 0.09, "music");
+      }
+      cutsceneStep++;
+      cutsceneMusicTimer = setTimeout(scheduleCutsceneMusic, 275);
+    }
+  }
+
+  function startCutsceneTrack(mode) {
+    if (cutsceneMusicMode === mode) return;
+    ensureContext();
+    stopBgm();
+    stopCutsceneMusic();
+    cutsceneMusicMode = mode;
+    cutsceneStep = 0;
+    scheduleCutsceneMusic();
+  }
+
+  function startLoungeMusic() {
+    startCutsceneTrack("lounge");
+  }
+
+  function startRomanceLoseMusic() {
+    startCutsceneTrack("mall_silly");
+  }
+
+  function stopCutsceneMusic() {
+    cutsceneMusicMode = null;
+    if (cutsceneMusicTimer) {
+      clearTimeout(cutsceneMusicTimer);
+      cutsceneMusicTimer = null;
+    }
+  }
+
+  function playWeddingBells() {
+    const bells = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+    bells.forEach((f, i) => {
+      playTone(f, 0.45, "sine", 0.15, "sfx", null, i * 0.18);
+      playTone(f * 2, 0.25, "triangle", 0.05, "sfx", null, i * 0.18);
+    });
+  }
+
+  function playDramaticEscapeDrop() {
+    stopCutsceneMusic();
+    playTone(75, 1.35, "sine", 0.36, "sfx", 30, 0);
+    playTone(146.83, 1.0, "sawtooth", 0.14, "sfx", 55, 0);
+    playNoise(0.45, 0.11, 480, 0);
+  }
+
+  function playLadderCrash() {
+    // Comic metallic clatter + heavy thud when the boarding ladder falls!
+    playNoise(0.28, 0.22, 900, 0);
+    playTone(190, 0.18, "sawtooth", 0.18, "sfx", 65, 0);
+    playTone(320, 0.10, "square", 0.12, "sfx", 140, 0.06);
+  }
+
+  function playSadLostChord() {
+    // Silly bittersweet descending "wah-wah-waaaah" for YOU LOST card
+    playTone(392.00, 0.28, "triangle", 0.18, "sfx", 370, 0);
+    playTone(369.99, 0.28, "triangle", 0.18, "sfx", 349, 0.30);
+    playTone(349.23, 0.28, "triangle", 0.18, "sfx", 329, 0.60);
+    playTone(329.63, 0.85, "sawtooth", 0.14, "sfx", 285, 0.90);
+  }
+
   // Cinematic Intro Underscore & Dramatic Hits
   function startIntroDrone() {
     const c = ensureContext();
@@ -368,7 +566,7 @@ window.AudioManager = (() => {
       sprintHussAudio = new Audio(SPRINT_HUSS_SRC);
       sprintHussAudio.loop = true;
       sprintHussAudio.preload = "auto";
-      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * 0.92);
+      sprintHussAudio.volume = muted ? 0 : Math.min(1, volume * HUSS_VOL_SCALE);
     }
     return sprintHussAudio;
   }
@@ -382,7 +580,7 @@ window.AudioManager = (() => {
     if (!audio) return;
 
     if (shouldPlay) {
-      audio.volume = Math.min(1, volume * 0.92);
+      audio.volume = Math.min(1, volume * HUSS_VOL_SCALE);
       audio.currentTime = 0;
       const p = audio.play();
       if (p && typeof p.catch === "function") p.catch(() => {});
@@ -657,6 +855,14 @@ window.AudioManager = (() => {
     stopBgm,
     setChaseIntensity,
     setSprinting,
+    startLoungeMusic,
+    startRomanceLoseMusic,
+    startCutsceneTrack,
+    stopCutsceneMusic,
+    playWeddingBells,
+    playDramaticEscapeDrop,
+    playLadderCrash,
+    playSadLostChord,
     playFootstep,
     playAlert,
     playGroupAlert,

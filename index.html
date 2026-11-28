@@ -6,7 +6,7 @@
   <title>IN THIS TOWN: THE LAST BOY</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=JetBrains+Mono:wght@600;800&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -104,7 +104,13 @@
       <div class="title-stage-spacer" aria-hidden="true"></div>
 
       <div class="title-hero-bottom">
-        <button id="btnTitleStart" class="start-hero-btn pulse-btn">▶ START GAME</button>
+        <div id="titleResultBanner" class="title-result-banner hidden">
+          <div id="titleResultHeadline" class="title-result-headline">YOU ESCAPED!</div>
+          <div id="titleResultDetail" class="title-result-detail"></div>
+        </div>
+        <button id="btnTitleStart" class="start-hero-btn pixel-btn">
+          <span class="pixel-arrow"></span>START GAME
+        </button>
         <div class="title-sub-actions">
           <span class="title-hint">Press <strong>START GAME</strong> for the narrated intro &amp; level select</span>
         </div>
@@ -199,6 +205,9 @@
       </div>
     </div>
 
+    <!-- Cutscene Skip Button (visible only during Win / Lose ending films) -->
+    <button id="btnSkipCutscene" class="skip-cutscene-btn hidden">Skip Cutscene</button>
+
     <!-- Pause Overlay -->
     <div id="pauseScreen" class="overlay-screen modal-screen hidden">
       <div class="modal-card">
@@ -286,6 +295,7 @@
   <script src="js/map.js"></script>
   <script src="js/pathfinding.js"></script>
   <script src="js/entities.js"></script>
+  <script src="js/cutscenes.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

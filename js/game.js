@@ -29,6 +29,10 @@
   const elPause = document.getElementById("pauseScreen");
   const elWin = document.getElementById("winScreen");
   const elLose = document.getElementById("loseScreen");
+  const btnSkipCutscene = document.getElementById("btnSkipCutscene");
+  const elTitleResultBanner = document.getElementById("titleResultBanner");
+  const elTitleResultHeadline = document.getElementById("titleResultHeadline");
+  const elTitleResultDetail = document.getElementById("titleResultDetail");
 
   const elHudDifficulty = document.getElementById("hudDifficulty");
   const elHudTicketStatus = document.getElementById("hudTicketStatus");
@@ -78,6 +82,7 @@
   let maxPursuers = 0;
   let closestCallM = Infinity;
   let catcherName = "";
+  let catcherSpriteIndex = 0;
   let noTicketCooldown = 0;
   let hardRadarTimer = 0;
   let sequenceTimer = 0;
@@ -224,11 +229,12 @@
     ];
   }
 
-  function showTitleScreen() {
+  function showTitleScreen(endResult = null) {
     state = "TITLE";
     AudioManager.stopIntroVoice();
     AudioManager.stopBgm();
     AudioManager.setSprinting(false);
+    Cutscenes.stop();
     clearIntroTimers();
     clearInputs();
 
@@ -239,6 +245,18 @@
     elPause.classList.add("hidden");
     elWin.classList.add("hidden");
     elLose.classList.add("hidden");
+    if (btnSkipCutscene) btnSkipCutscene.classList.add("hidden");
+
+    if (elTitleResultBanner) {
+      if (endResult) {
+        elTitleResultHeadline.textContent = endResult.headline;
+        elTitleResultDetail.textContent = endResult.detail;
+        elTitleResultBanner.classList.toggle("result-lose", !endResult.won);
+        elTitleResultBanner.classList.remove("hidden");
+      } else {
+        elTitleResultBanner.classList.add("hidden");
+      }
+    }
   }
 
   function renderTitleScene(ctx) {
@@ -601,6 +619,7 @@
     AudioManager.stopIntroVoice();
     AudioManager.stopBgm();
     AudioManager.setSprinting(false);
+    Cutscenes.stop();
     clearIntroTimers();
     clearInputs();
 
@@ -610,6 +629,7 @@
     elPause.classList.add("hidden");
     elWin.classList.add("hidden");
     elLose.classList.add("hidden");
+    if (btnSkipCutscene) btnSkipCutscene.classList.add("hidden");
     elMenu.classList.remove("hidden");
 
     // Place camera over central town plaza for nice live backdrop
@@ -714,6 +734,8 @@
 
     AudioManager.ensureContext();
     AudioManager.stopIntroVoice();
+    Cutscenes.stop();
+    if (btnSkipCutscene) btnSkipCutscene.classList.add("hidden");
     clearInputs();
 
     // Reset all gameplay state cleanly
@@ -722,6 +744,7 @@
     maxPursuers = 0;
     closestCallM = Infinity;
     catcherName = "";
+    catcherSpriteIndex = 0;
     noTicketCooldown = 0;
     hardRadarTimer = currentDiff.stage2RadarInterval || 0;
     sequenceTimer = 0;
@@ -843,6 +866,7 @@
     state = "CAPTURING";
     sequenceTimer = 0;
     catcherName = catcherNpc.name;
+    catcherSpriteIndex = catcherNpc.spriteIndex;
     clearInputs();
     camera.shake = 10;
     AudioManager.setSprinting(false);
@@ -857,15 +881,28 @@
     }
   }
 
-  function showLoseModal() {
-    state = "LOSE";
+  function startLoseCutscene() {
+    state = "LOSE_CUTSCENE";
+    elHud.classList.add("hidden");
+    if (btnSkipCutscene) btnSkipCutscene.classList.remove("hidden");
+    Cutscenes.startLose(catcherSpriteIndex, catcherName);
+  }
+
+  function finishLoseEnding() {
     const funny = FUNNY_CAPTURE_MESSAGES[Math.floor(Math.random() * FUNNY_CAPTURE_MESSAGES.length)];
-    document.getElementById("loseFunnyMessage").textContent = funny;
-    document.getElementById("loseTime").textContent = formatTime(elapsedTime);
-    document.getElementById("loseDifficulty").textContent = currentDiff.label;
-    document.getElementById("loseTicket").textContent = hasTicket ? "Collected ✈" : "Not Found";
-    document.getElementById("loseCatcher").textContent = catcherName || "Town Girl";
-    elLose.classList.remove("hidden");
+    showTitleScreen({
+      won: false,
+      headline: `YOU GOT CAUGHT BY ${(catcherName || "A TOWN GIRL").toUpperCase()}!`,
+      detail: `${funny}  (${formatTime(elapsedTime)} · ${currentDiff.label})`
+    });
+  }
+
+  function finishWinEnding() {
+    showTitleScreen({
+      won: true,
+      headline: "YOU ESCAPED THIS TOWN!",
+      detail: `Time: ${formatTime(elapsedTime)} · ${currentDiff.label} · Peak Pursuers: ${maxPursuers}`
+    });
   }
 
   function triggerVictory() {
@@ -873,25 +910,22 @@
     sequenceTimer = 0;
     clearInputs();
     player.visible = false;
-    airplane.startTakeoff();
-    camera.shake = 5;
+    camera.shake = 4;
     AudioManager.setSprinting(false);
-    AudioManager.playVictory();
+    AudioManager.stopBgm();
+    AudioManager.playTicketCollect();
 
-    spawnText(town.airportZone.centerX, town.airportZone.centerY - 24, "BOARDING COMPLETE! ✈", "#4ade80", 1.8);
+    spawnText(town.airportZone.centerX, town.airportZone.centerY - 24, "VIP LOUNGE ACCESS! ✈", "#4ade80", 1.5);
     for (let i = 0; i < 40; i++) {
       spawnParticle(town.airportZone.centerX, town.airportZone.centerY, "confetti");
     }
   }
 
-  function showWinModal() {
-    state = "WIN";
-    document.getElementById("winTime").textContent = formatTime(elapsedTime);
-    document.getElementById("winDifficulty").textContent = currentDiff.label;
-    document.getElementById("winMaxChasers").textContent = String(maxPursuers);
-    document.getElementById("winClosestCall").textContent =
-      Number.isFinite(closestCallM) ? `${closestCallM.toFixed(1)}m` : "Safe!";
-    elWin.classList.remove("hidden");
+  function startWinCutscene() {
+    state = "WIN_CUTSCENE";
+    elHud.classList.add("hidden");
+    if (btnSkipCutscene) btnSkipCutscene.classList.remove("hidden");
+    Cutscenes.startWin();
   }
 
   // ==================== UPDATE LOOP ====================
@@ -1022,19 +1056,22 @@
       if (Math.random() < 0.25) {
         spawnParticle(player.x + (Math.random() - 0.5) * 32, player.y - 12, "heart");
       }
-      if (sequenceTimer >= 1.35) {
-        showLoseModal();
+      if (sequenceTimer >= 1.15) {
+        startLoseCutscene();
       }
+    } else if (state === "LOSE_CUTSCENE") {
+      if (Cutscenes.isFadingToTitle()) titleScroll += 155 * dt;
+      const done = Cutscenes.update(dt);
+      if (done) finishLoseEnding();
     } else if (state === "ESCAPING") {
       sequenceTimer += dt;
-      airplane.update(dt, spawnParticle);
-      // Pan camera smoothly to watch the airplane take off!
-      const followRate = 1 - Math.exp(-5 * dt);
-      camera.x += (airplane.x - camera.x) * followRate;
-      camera.y += ((airplane.y - airplane.altitude) - camera.y) * followRate;
-      if (sequenceTimer >= 2.05) {
-        showWinModal();
+      if (sequenceTimer >= 0.95) {
+        startWinCutscene();
       }
+    } else if (state === "WIN_CUTSCENE") {
+      if (Cutscenes.isFadingToTitle()) titleScroll += 155 * dt;
+      const done = Cutscenes.update(dt);
+      if (done) finishWinEnding();
     }
   }
 
@@ -1073,6 +1110,13 @@
   function render() {
     if (state === "TITLE") {
       renderTitleScene(ctx);
+      return;
+    }
+    if (state === "WIN_CUTSCENE" || state === "LOSE_CUTSCENE") {
+      if (Cutscenes.isFadingToTitle()) {
+        renderTitleScene(ctx);
+      }
+      Cutscenes.render(ctx, canvas.width, canvas.height);
       return;
     }
 
@@ -1600,10 +1644,26 @@
           showIntroScreen(true);
           return;
         }
+        if (state === "WIN_CUTSCENE") {
+          e.preventDefault();
+          AudioManager.playUiClick();
+          finishWinEnding();
+          return;
+        }
+        if (state === "LOSE_CUTSCENE") {
+          e.preventDefault();
+          AudioManager.playUiClick();
+          finishLoseEnding();
+          return;
+        }
       }
       if (code === "Escape" || code === "KeyP") {
         if (state === "PLAYING" || state === "PAUSED") {
           togglePause();
+        } else if (code === "Escape" && state === "WIN_CUTSCENE") {
+          finishWinEnding();
+        } else if (code === "Escape" && state === "LOSE_CUTSCENE") {
+          finishLoseEnding();
         }
       }
       if (code === "KeyM") {
@@ -1705,6 +1765,14 @@
     volumeSlider.addEventListener("input", handleVolumeChange);
     pauseVolume.addEventListener("input", handleVolumeChange);
 
+    if (btnSkipCutscene) {
+      btnSkipCutscene.addEventListener("click", () => {
+        AudioManager.playUiClick();
+        if (state === "WIN_CUTSCENE") finishWinEnding();
+        else if (state === "LOSE_CUTSCENE") finishLoseEnding();
+      });
+    }
+
     // Pause / Win / Lose buttons
     document.getElementById("btnPause").addEventListener("click", () => {
       AudioManager.playUiClick();
@@ -1729,7 +1797,7 @@
     });
     document.getElementById("btnWinMenu").addEventListener("click", () => {
       AudioManager.playUiClick();
-      openMainMenu();
+      showTitleScreen();
     });
 
     document.getElementById("btnLoseRetry").addEventListener("click", () => {
@@ -1738,7 +1806,7 @@
     });
     document.getElementById("btnLoseMenu").addEventListener("click", () => {
       AudioManager.playUiClick();
-      openMainMenu();
+      showTitleScreen();
     });
   }
 
